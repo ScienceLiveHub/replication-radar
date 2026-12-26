@@ -20,7 +20,7 @@
   ],
   "signals": [
     { "id": "targets", "name": "Replication targets (the ranked list)", "shownAs": "the list of candidate papers", "source": "openaire",
-      "means": "High-impact papers matching your search term.", "computed": "OpenAIRE free-text search (terms are AND-ed; keep queries short), de-duplicated by DOI and by normalised title, with peer-review reports filtered out. Verified papers matching the field are injected so a replicated paper always appears.", "limits": "Keyword recall is OpenAIRE's; long queries can return nothing, and loosely-matched terms add noise." },
+      "means": "High-impact papers matching your search term.", "computed": "OpenAIRE title search (terms are AND-ed; keep queries short), widened to the full record when fewer than 10 titles match, fetched highest-impact first, de-duplicated by DOI and by normalised title, with peer-review reports filtered out. Verified papers matching the field are injected so a replicated paper always appears.", "limits": "Keyword recall is OpenAIRE's; long queries can return nothing, a relevant paper whose title lacks one of your words can be missed, and widened searches add loosely-matched noise." },
     { "id": "impact", "name": "Citation impact class (C1–C5)", "shownAs": "C1 … C5 badge", "source": "bip",
       "means": "Global citation percentile across all of science. C1 = top 0.01%, C2 = top 0.1%, C3 = top 1%, C4 = top 10%, C5 = the rest.", "computed": "The maximum of the BIP! influence and popularity classes in the OpenAIRE record.", "limits": "Citation count is orthogonal to whether a claim is true — high impact means worth checking, not correct." },
     { "id": "momentum", "name": "Citation momentum (impulse)", "shownAs": "impulse C1 … C5 badge", "source": "bip",
