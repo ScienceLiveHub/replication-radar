@@ -170,13 +170,15 @@ const priorityOf = (t) => {
   return Math.round(imp * (VERDICT_WEIGHT[t.statusKey] ?? 0.4) * 100) / 100;
 };
 
-async function search(topic, type, size) {
+// `field` is the OpenAIRE filter the topic is matched against: "search" = anywhere in the record,
+// "mainTitle" = the title only.
+async function search(topic, type, size, field = "search") {
   // Publications: fetch impact-first, not by OpenAIRE relevance. Relevance order buries a
   // field's most-cited paper past the fetch window (e.g. "marine heatwave" hides Oliver 2018
   // beyond rank 80), so the pool would miss the very papers worth replicating. Software/
   // datasets keep relevance (research software is uniformly C5/0-citation — impact sort is moot).
   const sort = type === "publication" ? `&sortBy=${encodeURIComponent("influence DESC")}` : "";
-  const u = `${API}/researchProducts?search=${encodeURIComponent(topic)}&type=${type}&pageSize=${size}${sort}`;
+  const u = `${API}/researchProducts?${field}=${encodeURIComponent(topic)}&type=${type}&pageSize=${size}${sort}`;
   const r = await fetch(u);
   if (!r.ok) throw new Error(`OpenAIRE ${r.status}`);
   return (await r.json()).results || [];
@@ -509,13 +511,14 @@ function dedup(list) {
   return out;
 }
 
+const MIN_TITLE_POOL = 10;   // fewer title matches than this → also search the full record
+
 async function radar(topic) {
-  let pubs = dedup(await search(topic, "publication", 80));
+  // Title matches first: full-text + impact sort floats famous papers that merely mention the words
+  // (e.g. "species distribution" → Primer3). Widen to the full record only when titles are thin.
+  let pubs = dedup(await search(topic, "publication", 80, "mainTitle"));
+  if (pubs.length < MIN_TITLE_POOL) pubs = dedup(pubs.concat(await search(topic, "publication", 80)));
   const terms = topic.toLowerCase().split(/\W+/).filter((t) => t.length > 3);
-  if (pubs.length < 5 && terms.length > 1) {
-    const longest = terms.sort((a, b) => b.length - a.length)[0];
-    pubs = dedup(pubs.concat(await search(longest, "publication", 80)));
-  }
   const rank = (r) => [CLASS_SCORE[impact(r).influenceClass] || .2, CLASS_SCORE[impact(r).citationClass] || .2, (impact(r).citationCount || 0)];
   pubs.sort((a, b) => { const A = rank(a), B = rank(b); return (B[0] - A[0]) || (B[1] - A[1]) || (B[2] - A[2]); });
 
@@ -601,8 +604,9 @@ async function radar(topic) {
   // so the fully-resolved (materials-verified) papers always appear for their topic.
   for (const [doi, c] of Object.entries(CURATED)) {
     if (targets.some((t) => t.doi === doi)) continue;
-    const tw = new Set((c.title || "").toLowerCase().split(/\W+/));
-    if (!terms.some((t) => tw.has(t))) continue;       // only when it matches the search
+    const tw = (c.title || "").toLowerCase().split(/\W+/);
+    // only when the title has EVERY search word (prefix match, so "map" finds "maps")
+    if (!terms.length || !terms.every((t) => tw.some((w) => w.startsWith(t)))) continue;
     const impactScore = Math.max(CLASS_SCORE[c.infl] || 0.2, CLASS_SCORE[c.cls] || 0.2);
     const momentum = CLASS_SCORE[c.impl] || 0.2;
     const matScore = c.state === "rocrate" ? 1.0 : 0.6;
@@ -656,7 +660,10 @@ const FAIR_REC = { repository: "public repository", license: "open licence", reg
 // button that POSTs to the SWH Save-Code-Now API (anonymous, CORS-open, no account needed).
 const swhHtml = (repo, archived) => {
   if (archived) {
-    const b = repo ? `https://archive.softwareheritage.org/browse/origin/directory/?origin_url=${encodeURIComponent(repo)}` : null;
+    // Software Heritage knows the repository origin, not a release page: strip /tree/<tag> etc.
+    const g = repo ? parseGitHub(repo) : null;
+    const origin = g ? `https://github.com/${g.owner}/${g.repo}` : repo;
+    const b = origin ? `https://archive.softwareheritage.org/browse/origin/directory/?origin_url=${encodeURIComponent(origin)}` : null;
     return b ? `<a class="swhok" href="${b}" target="_blank" rel="noopener" title="Browse the archived snapshot in Software Heritage">in Software Heritage</a>` : `<span class="swhok">in Software Heritage</span>`;
   }
   if (!repo) return `<a class="swhno" href="https://archive.softwareheritage.org/save/" target="_blank" rel="noopener">not yet archived</a>`;
@@ -1122,7 +1129,9 @@ async function run(topic, isExample) {
     _software.delete(topic);                 // fresh scan → recompute software if that lens is open
     if (_lens === "software") renderSoftware(topic);
     const note = isExample ? ` <i>— showing an example; search your own field above.</i>` : "";
-    el("status").innerHTML = (r.inField.size
+    el("status").innerHTML = (!r.targets.length
+      ? `“${topic}”: no matching papers in the OpenAIRE Graph. Every word must match, so try fewer or broader words.`
+      : r.inField.size
       ? `“${topic}”: ${r.targets.length} candidates · ${r.inField.size} already checked, matching your search (green) — the rest are open.`
       : `“${topic}”: ${r.targets.length} candidates · none matching your search have been checked yet — every one is an open replication opportunity.`) + note;
   } catch (e) {

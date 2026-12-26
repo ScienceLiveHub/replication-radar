@@ -164,9 +164,13 @@ def _to_product(rec: dict) -> Product:
 
 
 def search_products(
-    topic: str, type_: str, size: int = 25, page: int = 1, sort_by: str | None = None
+    topic: str, type_: str, size: int = 25, page: int = 1, sort_by: str | None = None,
+    field: str = "search",
 ) -> list[Product]:
     """type_ in {publication, software, dataset, other}. Keep `topic` short.
+
+    `field` is the OpenAIRE filter the topic is matched against: "search" (anywhere in the
+    record) or "mainTitle" (title only).
 
     `sort_by` is an OpenAIRE sort expression, e.g. "influence DESC". Publications should be
     fetched impact-first so the candidate pool IS the field's high-impact papers, matching the
@@ -178,7 +182,7 @@ def search_products(
     """
     data = _get(
         "researchProducts",
-        {"search": topic, "type": type_, "pageSize": size, "page": page, "sortBy": sort_by},
+        {field: topic, "type": type_, "pageSize": size, "page": page, "sortBy": sort_by},
     )
     return [_to_product(r) for r in (data.get("results") or [])]
 
